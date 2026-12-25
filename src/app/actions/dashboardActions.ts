@@ -24,7 +24,7 @@ function sanitizeError(error: any): string {
 async function getVerifiedSession(allowedRoles: ("STUDENT" | "TEACHER" | "ADMIN")[]) {
   const session = await getSession();
   if (!session || !session.id) {
-    throw new Error("Unauthorized: Please log in.");
+    throw new Error('Unauthorized: Please log in.');
   }
   const role = session.role as "STUDENT" | "TEACHER" | "ADMIN";
   if (!allowedRoles.includes(role)) {
@@ -754,10 +754,7 @@ export async function adminAddUserAction(
 
 export async function adminDeleteUserAction(userId: number) {
   try {
-    const session = await getSession();
-    if (!session || !session.id) {
-      throw new Error("Unauthorized: Please log in.");
-    }
+    const session = await getVerifiedSession(["ADMIN"]);
     
     // Prevent admin from deleting themselves
     if (session.id === userId) {

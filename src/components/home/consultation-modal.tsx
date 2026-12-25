@@ -20,6 +20,7 @@ export function ConsultationModal({
     company: "",
     service: "",
     message: "",
+    website: "",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -52,6 +53,7 @@ export function ConsultationModal({
           company: "",
           service: "",
           message: "",
+          website: "",
         });
       }, 4000);
     } catch (error) {
@@ -108,6 +110,17 @@ export function ConsultationModal({
                   Fill out the form below and we'll get back to you within 24 hours.
                 </p>
                 <form onSubmit={handleSubmit} className="space-y-4">
+                  {/* Honeypot field for bot protection */}
+                  <input
+                    type="text"
+                    name="website"
+                    value={formState.website}
+                    onChange={(e) => setFormState({ ...formState, website: e.target.value })}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    className="hidden"
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs text-text-muted uppercase tracking-wider mb-1.5">

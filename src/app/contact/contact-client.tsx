@@ -26,6 +26,7 @@ export default function ContactClient() {
     enquiryType: "",
     subject: "",
     message: "",
+    website: "",
   });
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,7 +55,7 @@ export default function ContactClient() {
       setSubmitted(true);
       setTimeout(() => {
         setSubmitted(false);
-        setFormState({ name: "", email: "", enquiryType: "", subject: "", message: "" });
+        setFormState({ name: "", email: "", enquiryType: "", subject: "", message: "", website: "" });
       }, 4000);
     } catch (error) {
       console.error("Error submitting form", error);
@@ -192,6 +193,17 @@ export default function ContactClient() {
                   </motion.div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-5">
+                    {/* Honeypot field for bot protection */}
+                    <input
+                      type="text"
+                      name="website"
+                      value={formState.website}
+                      onChange={(e) => setFormState({ ...formState, website: e.target.value })}
+                      tabIndex={-1}
+                      autoComplete="off"
+                      aria-hidden="true"
+                      className="hidden"
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs text-text-muted uppercase tracking-wider mb-2 font-bold">

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const NASA_API_KEY = process.env.NASA_API_KEY || "3aaIoqYiiGFah7ISCVbcHZ0jGeQFVXnv4J7aKuOZ";
+const NASA_API_KEY = process.env.NASA_API_KEY || "DEMO_KEY";
 const SPACEFLIGHT_NEWS_API = "https://api.spaceflightnewsapi.net/v4";
 
 export async function GET(request: Request) {

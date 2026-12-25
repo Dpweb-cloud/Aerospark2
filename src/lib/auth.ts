@@ -1,21 +1,28 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.JWT_SECRET || "default_jwt_secret_must_be_32_chars_long_minimum_for_hs256"
-);
+function getSecretKey(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("CRITICAL: JWT_SECRET environment variable must be set and at least 32 characters long.");
+    }
+    return new TextEncoder().encode("dev_only_jwt_secret_must_be_replaced_in_production_32chars");
+  }
+  return new TextEncoder().encode(secret);
+}
 
 export async function encrypt(payload: any) {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("3d")
-    .sign(SECRET_KEY);
+    .sign(getSecretKey());
 }
 
 export async function decrypt(token: string) {
   try {
-    const { payload } = await jwtVerify(token, SECRET_KEY, {
+    const { payload } = await jwtVerify(token, getSecretKey(), {
       algorithms: ["HS256"],
     });
     return payload;

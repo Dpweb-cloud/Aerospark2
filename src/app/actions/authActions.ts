@@ -1,9 +1,16 @@
 "use server";
 
+import crypto from "crypto";
+import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { sendVerificationEmail } from "@/lib/mail";
 import { setSession, destroySession, getSession } from "@/lib/auth";
+import {
+  checkRateLimit,
+  getClientIpFromHeaders,
+  isValidEmail,
+} from "@/lib/security";
 
 function sanitizeError(error: any): string {
   console.error("Auth Server Action Error:", error);
@@ -29,15 +36,55 @@ export async function signUpAction(data: {
   role: "STUDENT" | "TEACHER" | "ADMIN";
 }) {
   try {
-    const { name, email, password, role } = data;
+    const reqHeaders = await headers();
+    const ip = getClientIpFromHeaders(reqHeaders);
 
-    if (!email || !password || !role) {
+    const ipRl = checkRateLimit(`auth:signup:ip:${ip}`, {
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+      ipToBlockOnAbuse: ip,
+      abuseThreshold: 3,
+      blockDurationMs: 60 * 60 * 1000,
+    });
+    if (!ipRl.allowed) {
+      return {
+        success: false,
+        error: `Too many signup attempts. Please try again in ${ipRl.retryAfterSec} seconds.`,
+      };
+    }
+
+    const name = typeof data.name === "string" ? data.name.trim().slice(0, 100) : "";
+    const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    const password = typeof data.password === "string" ? data.password : "";
+    // Never allow self-signup as ADMIN
+    const role: "STUDENT" | "TEACHER" = data.role === "TEACHER" ? "TEACHER" : "STUDENT";
+
+    if (!name || !email || !password) {
       return { success: false, error: "Missing required fields" };
+    }
+
+    if (!isValidEmail(email)) {
+      return { success: false, error: "Please enter a valid email address." };
+    }
+
+    if (password.length < 8) {
+      return { success: false, error: "Password must be at least 8 characters long." };
+    }
+
+    const emailCooldown = checkRateLimit(`auth:email-send:${email}`, {
+      maxRequests: 1,
+      windowMs: 2 * 60 * 1000,
+    });
+    if (!emailCooldown.allowed) {
+      return {
+        success: false,
+        error: `Verification email already sent. Please wait ${emailCooldown.retryAfterSec} seconds before requesting another.`,
+      };
     }
 
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email },
     });
 
     if (existingUser) {
@@ -48,14 +95,14 @@ export async function signUpAction(data: {
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Generate 6 digit code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically secure 6 digit code
+    const code = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 mins expiry
 
     // Save verification code
     await prisma.verificationCode.create({
       data: {
-        email: email.toLowerCase(),
+        email,
         code,
         expiresAt,
       },
@@ -75,7 +122,7 @@ export async function signUpAction(data: {
       await prisma.user.create({
         data: {
           name,
-          email: email.toLowerCase(),
+          email,
           password: hashedPassword,
           role,
           isVerified: false,
@@ -84,7 +131,7 @@ export async function signUpAction(data: {
     }
 
     // Send email
-    const emailRes = await sendVerificationEmail(email.toLowerCase(), code);
+    const emailRes = await sendVerificationEmail(email, code);
     if (!emailRes.success) {
       return {
         success: true,
@@ -100,10 +147,39 @@ export async function signUpAction(data: {
 
 export async function verifyCodeAction(data: { email: string; code: string }) {
   try {
-    const { email, code } = data;
+    const reqHeaders = await headers();
+    const ip = getClientIpFromHeaders(reqHeaders);
+
+    const ipRl = checkRateLimit(`auth:verify:ip:${ip}`, {
+      maxRequests: 10,
+      windowMs: 15 * 60 * 1000,
+      ipToBlockOnAbuse: ip,
+      abuseThreshold: 3,
+      blockDurationMs: 60 * 60 * 1000,
+    });
+    if (!ipRl.allowed) {
+      return {
+        success: false,
+        error: `Too many verification attempts. Please try again in ${ipRl.retryAfterSec} seconds.`,
+      };
+    }
+
+    const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    const code = typeof data.code === "string" ? data.code.trim() : "";
 
     if (!email || !code) {
       return { success: false, error: "Email and code are required" };
+    }
+
+    const emailRl = checkRateLimit(`auth:verify:email:${email}`, {
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!emailRl.allowed) {
+      return {
+        success: false,
+        error: "Too many failed verification attempts. Please request a new code later.",
+      };
     }
 
     const verificationRecord = await prisma.verificationCode.findFirst({
@@ -138,44 +214,82 @@ export async function verifyCodeAction(data: { email: string; code: string }) {
 
 export async function loginAction(data: { email: string; password: string }) {
   try {
-    const { email, password } = data;
+    const reqHeaders = await headers();
+    const ip = getClientIpFromHeaders(reqHeaders);
+
+    const ipRl = checkRateLimit(`auth:login:ip:${ip}`, {
+      maxRequests: 10,
+      windowMs: 15 * 60 * 1000,
+      ipToBlockOnAbuse: ip,
+      abuseThreshold: 4,
+      blockDurationMs: 60 * 60 * 1000,
+    });
+    if (!ipRl.allowed) {
+      return {
+        success: false,
+        error: `Too many login attempts. Please try again in ${ipRl.retryAfterSec} seconds.`,
+      };
+    }
+
+    const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    const password = typeof data.password === "string" ? data.password : "";
 
     if (!email || !password) {
       return { success: false, error: "Email and password are required" };
     }
 
+    const emailRl = checkRateLimit(`auth:login:email:${email}`, {
+      maxRequests: 6,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!emailRl.allowed) {
+      return {
+        success: false,
+        error: `Too many login attempts for this account. Try again in ${emailRl.retryAfterSec} seconds.`,
+      };
+    }
+
     const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email },
     });
 
     if (!user) {
-      return { success: false, error: "Email address not found." };
+      return { success: false, error: "Invalid email or password." };
     }
 
     if (!user.isVerified) {
-      // Trigger new verification code
-      const code = Math.floor(100000 + Math.random() * 900000).toString();
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
-      await prisma.verificationCode.create({
-        data: {
-          email: email.toLowerCase(),
-          code,
-          expiresAt,
-        },
+      const emailCooldown = checkRateLimit(`auth:email-send:${email}`, {
+        maxRequests: 1,
+        windowMs: 2 * 60 * 1000,
       });
 
-      await sendVerificationEmail(email.toLowerCase(), code);
+      if (emailCooldown.allowed) {
+        const code = crypto.randomInt(100000, 1000000).toString();
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+        await prisma.verificationCode.create({
+          data: {
+            email,
+            code,
+            expiresAt,
+          },
+        });
+
+        await sendVerificationEmail(email, code);
+      }
+
       return {
         success: false,
         notVerified: true,
-        error: "Your account is not verified yet. A new verification code has been sent to your email.",
+        error: emailCooldown.allowed
+          ? "Your account is not verified yet. A new verification code has been sent to your email."
+          : `Your account is not verified yet. Please check your email or wait ${emailCooldown.retryAfterSec}s before requesting a new code.`,
       };
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      return { success: false, error: "Wrong password" };
+      return { success: false, error: "Invalid email or password." };
     }
 
     // Set JWT Session Cookie
